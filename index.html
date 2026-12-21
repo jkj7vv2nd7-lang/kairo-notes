@@ -97,9 +97,13 @@ textarea.ed{ min-height:300px; font-family:ui-monospace,Menlo,Consolas,monospace
 #inkCanvas{ width:100%; height:330px; background:#fff; border:1.5px solid var(--line); border-radius:12px; touch-action:none; display:block; }
 .voicebig{ width:100%; min-height:64px; font-size:19px; border-radius:14px; }
 .rec{ background:var(--danger) !important; border-color:var(--danger) !important; }
-.outline{ font-size:14px; }
-.outline button{ display:block; width:100%; text-align:left; background:none; border:none; border-bottom:1px dashed var(--line); padding:7px 4px; font-size:14px; cursor:pointer; color:var(--ink); }
-.outline .lv2{ padding-left:18px; } .outline .lv3{ padding-left:32px; } .outline .lv4{ padding-left:44px; }
+.outline{ font-size:15px; }
+.outline button{ display:block; width:100%; min-height:44px; text-align:left; background:none; border:none; border-bottom:1px dashed var(--line); padding:10px 4px; font-size:15px; line-height:1.5; cursor:pointer; color:var(--ink); }
+.outline .lv1{ font-weight:800; }
+.outline .lv2{ padding-left:18px; } .outline .lv3{ padding-left:34px; } .outline .lv4{ padding-left:48px; }
+.outline .lv5{ padding-left:60px; font-size:14px; } .outline .lv6{ padding-left:72px; font-size:14px; }
+.tocflash{ animation:tocFlash 1.6s ease; }
+@keyframes tocFlash{ 0%,55%{ background:#ffe58a; } 100%{ background:transparent; } }
 .relitem{ border:1px solid var(--line); border-radius:10px; padding:9px 11px; margin-bottom:8px; background:#fff; }
 .relitem .ttl{ font-weight:700; font-size:15px; }
 .backbtn{ display:none; }
@@ -294,7 +298,7 @@ body[data-fs="xl"] .focusbody .fpreview{ font-size:24px; }
 <div id="printArea"></div>
 <script>
 "use strict";
-const APP_VER = "1.16.0";
+const APP_VER = "1.17.0";
 /* ============ ユーティリティ ============ */
 const $ = s => document.querySelector(s);
 function esc(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -335,8 +339,15 @@ const STR = {
   add_ink: ["✍️ 手書きメモをこのノートに追加", "✍️ Add a handwritten memo"], history_btn: ["🕘 履歴", "🕘 History"],
   focus_btn: ["🎯 集中して書く", "🎯 Focus writing"], translate_btn: ["🌐 英訳", "🌐 Translate"],
   pin_btn: ["📌 ピン留め", "📌 Pin"], pinned_btn: ["📌 固定中", "📌 Pinned"],
-  outline_title: ["🧭 見出しアウトライン", "🧭 Outline"],
-  outline_empty: ["見出し（# ）を書くと、ここに並びます。", "Headings (# ) you write will appear here."],
+  outline_title: ["📑 もくじ", "📑 Contents"],
+  outline_empty: ["見出し（# や ##）を書くと、ここにもくじが自動で並びます。", "Write headings (# or ##) and a table of contents will appear here automatically."],
+  toc_lead: ["見出しを押すと、その場所へ飛びます。見出しを直すと、もくじも自動で変わります。", "Tap a heading to jump to it. Edit a heading and the contents update automatically."],
+  toc_open: ["📑 もくじを開く", "📑 Open contents"],
+  toc_count: ["見出し", "headings"],
+  toc_insert: ["本文にもくじを入れる／更新する", "Insert / update contents in the text"],
+  toc_insert_note: ["押したときだけ、本文の「## もくじ」の場所に書き込みます。押さなければ本文は変わりません。", "Only when you press this is the contents written into the text under a “## Contents” heading. Otherwise your text never changes."],
+  toc_none: ["見出しがまだありません。本文に「## 見出し」のように書くと、もくじが作れます。", "There are no headings yet. Write one like “## Heading” and the contents can be made."],
+  toc_overwrite: ["本文に「## もくじ」の節がありますが、リスト以外の文章も入っています。その節をもくじで置き換えますか？（置き換える前の形は履歴に残ります）", "Your text already has a Contents section with more than a list in it. Replace that section with the contents? (The previous version stays in History.)"],
   backlinks_title: ["🔗 このノートへのリンク", "🔗 Links to this note"],
   related_title: ["🔁 関連する過去メモ", "🔁 Related notes"],
   related_empty: ["タグや語句が重なるメモが見つかると、ここに静かに表示されます。", "Notes that share tags or words will quietly appear here."],
@@ -574,7 +585,7 @@ function parseBlocks(body){
   while(i < lines.length){
     const ln = lines[i];
     const h = ln.match(/^(#{1,6})\s+(.*)$/);
-    if(h){ blocks.push({ type: "heading", level: h[1].length, text: h[2].trim() }); i++; continue; }
+    if(h){ blocks.push({ type: "heading", level: h[1].length, text: h[2].trim().replace(/\s+#+$/, ""), line: i }); i++; continue; }
     if(/^```/.test(ln)){ const buf = []; i++; while(i < lines.length && !/^```/.test(lines[i])){ buf.push(lines[i]); i++; } i++; blocks.push({ type: "code", text: buf.join("\n") }); continue; }
     if(/^\s*$/.test(ln)){ i++; continue; }
     if(/^(-{3,}|\*{3,}|_{3,})\s*$/.test(ln)){ blocks.push({ type: "hr" }); i++; continue; }
@@ -601,6 +612,8 @@ function inlineMd(s){
     if(/^(https:|data:image\/)/.test(src)) return `<img src="${src}" alt="${alt}" loading="lazy">`;
     return esc(alt);
   });
+  t = t.replace(/\[\[#([^\]]+)\]\]/g, (m, name) =>
+    `<a href="#" class="wikilink" onclick="jumpHeadingText(decodeURIComponent('${encodeURIComponent(name)}')); return false;">${name}</a>`);
   t = t.replace(/\[\[([^\]]+)\]\]/g, (m, name) => {
     const id = wikiTitleMap()[name];
     if(id) return `<a href="#" class="wikilink" onclick="openNote('${id}'); return false;">${name}</a>`;
@@ -1132,7 +1145,6 @@ function backlinksHtml(n){
 }
 function editorHtml(n){
   const blocks = parseBlocks(n.body);
-  const ol = outlineOf(blocks);
   return `
   <button class="btn ghost backbtn" style="min-height:42px; margin-bottom:10px;" onclick="backToList()">${t("back_to_list")}</button>
   ${todayPastHtml(n)}<div class="card">
@@ -1149,6 +1161,7 @@ function editorHtml(n){
       <button class="${edMode === "preview" ? "on" : ""}" onclick="setEdMode('preview')">${t("seg_preview")}</button>
       <button class="${edMode === "vertical" ? "on" : ""}" onclick="setEdMode('vertical')">${t("seg_vertical")}</button>
     </div>
+    <div class="btnrow" style="margin:0 0 10px;"><button class="btn sub" id="tocOpenBtn" style="flex:1; min-height:48px; font-size:15px;" onclick="openToc()">${tocOpenLabel(n)}</button></div>
     ${edMode === "edit"
       ? `<div class="mdbar">
           <button onpointerdown="mdPress(event, 'bold')"><b>B</b> ${t("tb_bold")}</button>
@@ -1192,10 +1205,7 @@ function editorHtml(n){
       <button class="btn sub" onclick="openSplit()">${t("split_btn")}</button>
     </div>
   </div>
-  <div class="card outline">
-    <h2>${t("outline_title")}</h2>
-    ${ol.length ? ol.map((h, i) => `<button class="lv${Math.min(h.level, 4)}" onclick="jumpHeading(${i})">${esc(h.text)}</button>`).join("") : `<p class="small">${t("outline_empty")}</p>`}
-  </div>
+  <div id="tocWrap">${tocCardHtml(n)}</div>
   ${backlinksHtml(n)}
   <div class="card" id="relCard">${relatedHtml(n)}</div>`;
 }
@@ -1236,7 +1246,7 @@ function editField(field, value){
   if(field === "title") n.fm.title = value;
   else if(field === "tags") n.fm.tags = value.split(/[,、]/).map(s => s.trim()).filter(Boolean);
   else if(field === "status") n.fm.status = STATUS_KEYS.includes(value) ? value : "idea";
-  else if(field === "body") n.body = value;
+  else if(field === "body"){ n.body = value; scheduleTocUpdate(); }
   scheduleSave();
 }
 let dirtyIds = new Set();
@@ -1258,27 +1268,142 @@ async function flushSaves(){
   const rel = document.getElementById("relCard");
   if(rel && cur) rel.innerHTML = relatedHtml(cur);
 }
+/* ============ もくじ（見出しから自動生成・第18期） ============ */
+const TOC_HEAD_RE = /^(もくじ|目次|contents)$/i;
+function tocEntries(n){
+  const heads = outlineOf(parseBlocks(n.body));
+  let skippedToc = false;
+  const out = [];
+  heads.forEach((h, idx) => {
+    if(!skippedToc && h.level === 2 && TOC_HEAD_RE.test(h.text)){ skippedToc = true; return; }
+    out.push({ level: h.level, text: h.text, idx, line: h.line });
+  });
+  return out;
+}
+function tocOpenLabel(n){
+  const c = tocEntries(n).length;
+  return t("toc_open") + (LANG === "en" ? " (" + c + " " + t("toc_count") + ")" : "（" + t("toc_count") + " " + c + "件）");
+}
+function tocListHtml(n, inModal){
+  const es = tocEntries(n);
+  if(!es.length) return `<p class="small">${t("outline_empty")}</p>`;
+  return es.map(e => `<button class="lv${e.level}" onclick="${inModal ? "closeModal(); " : ""}jumpHeading(${e.idx})">${esc(e.text)}</button>`).join("");
+}
+function tocCardHtml(n){
+  const es = tocEntries(n);
+  return `<div class="card outline">
+    <h2>${t("outline_title")}</h2>
+    <p class="small">${t("toc_lead")}</p>
+    ${tocListHtml(n, false)}
+    ${es.length ? `<div class="btnrow"><button class="btn sub" style="min-height:48px;" onclick="insertToc()">${t("toc_insert")}</button></div>
+    <p class="small">${t("toc_insert_note")}</p>` : ""}
+  </div>`;
+}
+let tocTimer = null;
+function scheduleTocUpdate(){
+  if(tocTimer) clearTimeout(tocTimer);
+  tocTimer = setTimeout(updateTocCard, 250);
+}
+function updateTocCard(){
+  tocTimer = null;
+  const n = currentId ? getNote(currentId) : null;
+  if(!n) return;
+  const wrap = document.getElementById("tocWrap");
+  if(wrap) wrap.innerHTML = tocCardHtml(n);
+  const b = document.getElementById("tocOpenBtn");
+  if(b) b.textContent = tocOpenLabel(n);
+}
+function openToc(){
+  const n = currentId ? getNote(currentId) : null;
+  if(!n) return;
+  const es = tocEntries(n);
+  openModal(`<h2>${t("outline_title")}</h2>
+  <p class="small">${t("toc_lead")}</p>
+  <div class="outline">${tocListHtml(n, true)}</div>
+  ${es.length ? `<div class="btnrow"><button class="btn sub" style="min-height:48px;" onclick="insertToc()">${t("toc_insert")}</button></div>
+  <p class="small">${t("toc_insert_note")}</p>` : ""}
+  <div class="sheetfoot"><div class="btnrow"><button class="btn ghost" onclick="closeModal()">${t("close_btn")}</button></div></div>`);
+}
+function tocMarkdown(n){
+  const es = tocEntries(n);
+  const minLv = Math.min(...es.map(e => e.level));
+  const head = LANG === "en" ? "## Contents" : "## もくじ";
+  const items = es.map(e => {
+    const indent = "  ".repeat(Math.max(0, e.level - minLv));
+    const safe = !/[\[\]|]/.test(e.text);
+    return indent + "- " + (safe ? "[[#" + e.text + "]]" : e.text);
+  });
+  return [head, "", ...items];
+}
+async function insertToc(){
+  const n = currentId ? getNote(currentId) : null;
+  if(!n) return;
+  if(!tocEntries(n).length){ alert(t("toc_none")); return; }
+  const block = tocMarkdown(n);
+  const lines = n.body.split("\n");
+  let inCode = false, tocAt = -1, tocEnd = lines.length, firstH1 = -1;
+  for(let i = 0; i < lines.length; i++){
+    if(/^```/.test(lines[i])){ inCode = !inCode; continue; }
+    if(inCode) continue;
+    const h = lines[i].match(/^(#{1,6})\s+(.*)$/);
+    if(!h) continue;
+    const lv = h[1].length, tx = h[2].trim().replace(/\s+#+$/, "");
+    if(firstH1 < 0 && lv === 1) firstH1 = i;
+    if(tocAt < 0 && lv === 2 && TOC_HEAD_RE.test(tx)) tocAt = i;
+    else if(tocAt >= 0 && lv <= 2){ tocEnd = i; break; }
+  }
+  let out;
+  if(tocAt >= 0){
+    const section = lines.slice(tocAt + 1, tocEnd);
+    const listOnly = section.every(ln => /^\s*$/.test(ln) || /^\s*([-*+]|\d+\.)\s+/.test(ln));
+    if(!listOnly && !confirm(t("toc_overwrite"))) return;
+    const tail = lines.slice(tocEnd);
+    out = [...lines.slice(0, tocAt), ...block, "", ...tail];
+  } else if(firstH1 >= 0){
+    out = [...lines.slice(0, firstH1 + 1), "", ...block, "", ...lines.slice(firstH1 + 1).filter((ln, i, a) => !(i === 0 && ln.trim() === ""))];
+  } else {
+    out = [...block, "", ...lines];
+  }
+  n.body = out.join("\n").replace(/\n{3,}/g, "\n\n");
+  closeModal();
+  await persistNote(n);
+  renderEditor();
+  renderNoteList();
+}
 function jumpHeading(idx){
   const n = currentId ? getNote(currentId) : null;
   if(!n) return;
-  const blocks = parseBlocks(n.body);
-  const heads = blocks.map((b, i) => ({ b, i })).filter(x => x.b.type === "heading");
-  if(!heads[idx]) return;
+  const heads = outlineOf(parseBlocks(n.body));
+  const head = heads[idx];
+  if(!head) return;
   if(edMode !== "edit"){
     const box = document.getElementById("previewBox");
     if(!box) return;
     const els = box.querySelectorAll("h1,h2,h3,h4,h5,h6");
-    if(els[idx]) els[idx].scrollIntoView({ behavior: "smooth", block: "start" });
+    const el = els[idx];
+    if(el){
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.remove("tocflash"); void el.offsetWidth; el.classList.add("tocflash");
+    }
   } else {
     const ta = document.getElementById("edBody");
     if(!ta) return;
     const lines = n.body.split("\n");
-    let seen = -1, pos = 0;
-    for(let i = 0; i < lines.length; i++){
-      if(/^#{1,6}\s/.test(lines[i])){ seen++; if(seen === idx){ ta.focus(); ta.setSelectionRange(pos, pos); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24; ta.scrollTop = Math.max(0, (i - 2)) * lh; break; } }
-      pos += lines[i].length + 1;
-    }
+    let pos = 0;
+    for(let i = 0; i < head.line && i < lines.length; i++) pos += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(pos, pos + (lines[head.line] || "").length);
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24;
+    ta.scrollTop = Math.max(0, (head.line - 2)) * lh;
+    ta.scrollIntoView({ behavior: "smooth", block: "center" });
   }
+}
+function jumpHeadingText(escText){
+  const n = currentId ? getNote(currentId) : null;
+  if(!n) return;
+  const heads = outlineOf(parseBlocks(n.body));
+  const idx = heads.findIndex(h => esc(h.text) === escText);
+  if(idx >= 0) jumpHeading(idx);
 }
 async function duplicateNote(id){
   const n = getNote(id); if(!n) return;
@@ -1557,6 +1682,7 @@ function inlineBook(s, anchors){
     if(/^(https:|data:image\/)/.test(src)) return `<img src="${src}" alt="${alt}">`;
     return esc(alt);
   });
+  t = t.replace(/\[\[#([^\]]+)\]\]/g, "$1");
   t = t.replace(/\[\[([^\]]+)\]\]/g, (m, name) => {
     const a = anchors[name];
     if(a) return `<a class="blink" href="#${a}">${name}</a>`;
@@ -2117,8 +2243,8 @@ function aiSettingsCardHtml(){
   </div>`;
 }
 function settingsViewHtml(){
-  const aboutJa = "Kairo Note ver " + APP_VER + " ― MarkdownノートOS 第8期。記録と整理を分断しない、ローカルファーストのノートです。AI整理は「差分プレビュー → 承認 → 実行（ロールバック可）」の非破壊設計。手書きメモと音声メモも、AIの読み取り結果は必ず下書きとして確認してから保存します。本文の [[ノート名]] はプレビューでリンクになり、マップではノート同士のつながりが見えます。集中モードでは1つのノートだけを大きく表示して書けます。一覧の「今日の再会」には、しばらく開いていないノートが日替わりで出ます。外部AIとの受け渡しも差分確認つきです。第6期では、画面の言語（日本語／英語）の切り替え、文字サイズの調整、ノートのピン留め、選んだ文章の英訳サポート（AIキーがあるときだけ・下書き確認つき）が入りました。第7期では、広い画面（PC・タブレット）で上部にメニューが並び、ボタンに説明の吹き出しが出るようになりました。第8期では、Markdownの入力支援ボタン、見本ノート「Kairoの歩き方」、一覧の並び替え、AIの「問いかけ」（下書きから選んで挿入）が入りました。AIが考えている間は、経過時間と使い方のヒントが出る待ち画面になり、「やめる」で中断できます。第9期では、タグで選んだノート群を目次つきの1つの文書にまとめる「テーマ別まとめ書き出し」と、開いているノートをA4できれいに印刷する機能が入りました。第10期では、時間の流れに沿ってノートをたどる「回廊」と、まとめ書き出しのHTMLミニ本が入りました。第11期では、型（テンプレート）、AI要約・タイトル案、日付・時刻の挿入ボタンが入りました。第12期では、全ノートのバックアップと復元、バックアップのリマインド、表の挿入支援が入りました。第13期では、ノートの読み上げ、手書きの色ペンとマーカー、複数ノートを選ぶAI相談が入りました。第14期では、今日のノート、見出しで分割と結合、表の編集支援、関連メモのその場プレビューが入りました。第15期では、選んで調べる選択バー、縦書きビュー、選択範囲の読み上げと速度切り替えが入りました。第16期では、全体点検（速度・英語表示・狭い画面・ボタンの大きさ）を行い、まとめ印刷、見本「Kairoの歩き方」の増補、今日のノートで過去の同じ月日を案内する小さな深化が入りました。第17期では、日付・今日の一言・今日の一枚だけの小さな「今日の日記」ひな形が入りました。";
-  const aboutEn = "Kairo Note ver " + APP_VER + " — a local-first Markdown note OS that never divides capture from organizing. AI organizing is non-destructive: diff preview, approval, then execution with rollback. Handwriting and voice AI results are always drafts until you approve them. [[Note titles]] become links in the preview, and the map shows how notes connect. Focus mode shows one note, large. The list's Rediscover card brings back notes you have not opened for a while. Phase 6 adds interface language (Japanese / English), text size, pinned notes, and translation of selected text (AI key required, draft-first). Phase 7 adds a top menu with explanatory tooltips on wide screens (PC and tablets). Phase 8 adds Markdown helper buttons, the Walking with Kairo sample set, list sorting, and AI Questions (insert only the ones you pick). While the AI is thinking, a waiting screen shows the elapsed time and usage tips, and you can stop the request. Phase 9 adds compilation export (notes picked by tag, combined into one document with a table of contents) and clean A4 printing of the open note. Phase 10 adds the Corridor, a walk through notes along the flow of time, and HTML mini-books in the compilation export. Phase 11 adds templates, AI summary and title ideas, and date/time insertion buttons. Phase 12 adds full backup and restore, a gentle backup reminder, and table insertion. Phase 13 adds read-aloud, pen colors and a marker for handwriting, and AI consultation over several notes. Phase 14 adds Today's Note, split and merge, table editing tools, and in-place previews of related notes. Phase 15 adds a selection lookup bar, a vertical reading view, and selection read-aloud with a speed toggle. Phase 16 is a polish pass: a full audit, compilation printing, more walk-through samples, and a small deepening of Today's Note. Phase 17 adds a small Today's Diary template with just three fields: the date, one line for today, and one photo of the day.";
+  const aboutJa = "Kairo Note ver " + APP_VER + " ― MarkdownノートOS 第8期。記録と整理を分断しない、ローカルファーストのノートです。AI整理は「差分プレビュー → 承認 → 実行（ロールバック可）」の非破壊設計。手書きメモと音声メモも、AIの読み取り結果は必ず下書きとして確認してから保存します。本文の [[ノート名]] はプレビューでリンクになり、マップではノート同士のつながりが見えます。集中モードでは1つのノートだけを大きく表示して書けます。一覧の「今日の再会」には、しばらく開いていないノートが日替わりで出ます。外部AIとの受け渡しも差分確認つきです。第6期では、画面の言語（日本語／英語）の切り替え、文字サイズの調整、ノートのピン留め、選んだ文章の英訳サポート（AIキーがあるときだけ・下書き確認つき）が入りました。第7期では、広い画面（PC・タブレット）で上部にメニューが並び、ボタンに説明の吹き出しが出るようになりました。第8期では、Markdownの入力支援ボタン、見本ノート「Kairoの歩き方」、一覧の並び替え、AIの「問いかけ」（下書きから選んで挿入）が入りました。AIが考えている間は、経過時間と使い方のヒントが出る待ち画面になり、「やめる」で中断できます。第9期では、タグで選んだノート群を目次つきの1つの文書にまとめる「テーマ別まとめ書き出し」と、開いているノートをA4できれいに印刷する機能が入りました。第10期では、時間の流れに沿ってノートをたどる「回廊」と、まとめ書き出しのHTMLミニ本が入りました。第11期では、型（テンプレート）、AI要約・タイトル案、日付・時刻の挿入ボタンが入りました。第12期では、全ノートのバックアップと復元、バックアップのリマインド、表の挿入支援が入りました。第13期では、ノートの読み上げ、手書きの色ペンとマーカー、複数ノートを選ぶAI相談が入りました。第14期では、今日のノート、見出しで分割と結合、表の編集支援、関連メモのその場プレビューが入りました。第15期では、選んで調べる選択バー、縦書きビュー、選択範囲の読み上げと速度切り替えが入りました。第16期では、全体点検（速度・英語表示・狭い画面・ボタンの大きさ）を行い、まとめ印刷、見本「Kairoの歩き方」の増補、今日のノートで過去の同じ月日を案内する小さな深化が入りました。第17期では、日付・今日の一言・今日の一枚だけの小さな「今日の日記」ひな形が入りました。第18期では、見出しから自動で作られる「もくじ」が入りました。見出しを押すとその場所へ飛び、見出しを直すともくじも自動で変わります。本文にもくじを書き込むのは、ボタンを押したときだけです。";
+  const aboutEn = "Kairo Note ver " + APP_VER + " — a local-first Markdown note OS that never divides capture from organizing. AI organizing is non-destructive: diff preview, approval, then execution with rollback. Handwriting and voice AI results are always drafts until you approve them. [[Note titles]] become links in the preview, and the map shows how notes connect. Focus mode shows one note, large. The list's Rediscover card brings back notes you have not opened for a while. Phase 6 adds interface language (Japanese / English), text size, pinned notes, and translation of selected text (AI key required, draft-first). Phase 7 adds a top menu with explanatory tooltips on wide screens (PC and tablets). Phase 8 adds Markdown helper buttons, the Walking with Kairo sample set, list sorting, and AI Questions (insert only the ones you pick). While the AI is thinking, a waiting screen shows the elapsed time and usage tips, and you can stop the request. Phase 9 adds compilation export (notes picked by tag, combined into one document with a table of contents) and clean A4 printing of the open note. Phase 10 adds the Corridor, a walk through notes along the flow of time, and HTML mini-books in the compilation export. Phase 11 adds templates, AI summary and title ideas, and date/time insertion buttons. Phase 12 adds full backup and restore, a gentle backup reminder, and table insertion. Phase 13 adds read-aloud, pen colors and a marker for handwriting, and AI consultation over several notes. Phase 14 adds Today's Note, split and merge, table editing tools, and in-place previews of related notes. Phase 15 adds a selection lookup bar, a vertical reading view, and selection read-aloud with a speed toggle. Phase 16 is a polish pass: a full audit, compilation printing, more walk-through samples, and a small deepening of Today's Note. Phase 17 adds a small Today's Diary template with just three fields: the date, one line for today, and one photo of the day. Phase 18 adds Contents, built automatically from your headings: tap a heading to jump to it, edit a heading and the contents follow, and the contents are written into the text only when you press the button.";
   return `<h2 style="margin:4px 0 12px;">${t("settings_title")}</h2>
   <div class="card">
     <h2>${t("disp_title")}</h2>
