@@ -1,0 +1,124 @@
+name: Build Cross-Platform (Windows / macOS / Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'ビルド成果物を GitHub Release に公開する'
+        type: boolean
+        default: false
+      release_tag:
+        description: '公開するリリースタグ（例: v1.17.1。空欄なら v{package.json version}）'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows (x64)
+            os: windows-latest
+            artifact_name: KairoNote-Windows
+            command: npx electron-builder --win nsis portable --publish never
+            files: dist/*.exe
+          - label: macOS (arm64 / x64)
+            os: macos-latest
+            artifact_name: KairoNote-macOS
+            command: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
+            files: |
+              dist/*.dmg
+              dist/*.zip
+          - label: Linux (x64)
+            os: ubuntu-latest
+            artifact_name: KairoNote-Linux
+            command: npx electron-builder --linux AppImage deb --x64 --publish never
+            files: |
+              dist/*.AppImage
+              dist/*.deb
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build application
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: ${{ matrix.command }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "name=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            VERSION=$(node -p "require('./package.json').version")
+            echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          NOTES=$(cat <<'EOF'
+          Kairo Note の Windows / macOS / Linux 版です。インストール後はオフラインで使えます。ノートはこの端末の中（IndexedDB）にだけ保存されます。
+
+          ### ブラウザ版からのデータ引き継ぎ
+
+          ブラウザ版（https://jkj7vv2nd7-lang.github.io/kairo-notes/）で「バックアップと復元」からバックアップを書き出し、デスクトップ版で「バックアップから復元する」を選んでそのファイルを読み込んでください。逆向き（デスクトップ版からブラウザ版）も同じ方法です。
+
+          ### インストール・起動方法
+
+          - **Windows**: インストーラー版（Setup）か、インストール不要のポータブル版 `.exe` をダウンロードして起動してください。コード署名がないため初回に警告が出たら「詳細情報」→「実行」を押してください。
+          - **macOS (Apple Silicon = `arm64` / Intel = `x64`)**: `.dmg` を開いて `Kairo Note` を「アプリケーション」フォルダへコピーしてください。未署名ビルドのため初回起動時に警告が出た場合は、右クリック（Controlキー＋クリック）→「開く」を選ぶか、システム設定の「プライバシーとセキュリティ」で「このまま開く」を押してください。それでも開けない場合は、ターミナルで以下を実行してから開いてください。
+            ```bash
+            xattr -cr "/Applications/Kairo Note.app"
+            ```
+          - **Linux (`x64`)**:
+            - AppImage 版: `chmod +x KairoNote-*.AppImage` で実行権限を付けてから実行してください。
+            - deb 版 (Ubuntu / Debian): `sudo apt install ./KairoNote-*.deb` でインストールしてください。
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" --title "Kairo Note ${TAG} (Windows / macOS / Linux)" --notes "$NOTES" release-assets/*
+          fi
