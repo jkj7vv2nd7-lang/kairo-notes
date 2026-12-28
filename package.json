@@ -1,0 +1,82 @@
+{
+  "author": "jkj7vv2nd7-lang <jkj7vv2nd7-lang@users.noreply.github.com>",
+  "build": {
+    "appId": "com.kaironote.app",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "manifest.webmanifest",
+      "sw.js",
+      "icon-192.png",
+      "icon-512.png",
+      "apple-touch-icon.png",
+      "og-image.png",
+      "electron/**/*"
+    ],
+    "linux": {
+      "artifactName": "KairoNote-${version}-linux-${arch}.${ext}",
+      "category": "Office",
+      "icon": "icon-512.png",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "AppImage"
+        },
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "deb"
+        }
+      ]
+    },
+    "mac": {
+      "artifactName": "KairoNote-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.productivity",
+      "icon": "icon-512.png",
+      "target": [
+        {
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "target": "dmg"
+        },
+        {
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "target": "zip"
+        }
+      ]
+    },
+    "productName": "Kairo Note",
+    "win": {
+      "icon": "icon-512.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    }
+  },
+  "description": "Kairo Note - local-first Markdown note OS (Windows / macOS / Linux desktop edition)",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "homepage": "https://github.com/jkj7vv2nd7-lang/kairo-notes",
+  "main": "electron/main.js",
+  "name": "kairo-notes",
+  "scripts": {
+    "build:linux": "electron-builder --linux AppImage deb",
+    "build:mac": "electron-builder --mac dmg zip",
+    "build:win": "electron-builder --win nsis portable",
+    "start": "electron ."
+  },
+  "version": "1.17.1"
+}
