@@ -1,10 +1,10 @@
-# Kairo Note v1.17.1 デスクトップ版
+# Kairo Note v1.17.3 デスクトップ版
 
 Windows・Mac（Appleシリコン／Intel）・Linuxで使えるデスクトップ版です。インストール後はオフラインで使え、ノートはこの端末の中（IndexedDB）にだけ保存されます。
 
 ## ダウンロード
 
-- Windows: `Kairo Note Setup 1.17.1.exe`（インストーラー）／ポータブル版 `.exe`
+- Windows: `Kairo Note Setup 1.17.3.exe`（インストーラー）／ポータブル版 `.exe`
 - Mac: Appleシリコン用・Intel用 `.dmg`（`.zip`も用意しています）
 - Linux: `.AppImage`／`.deb`
 

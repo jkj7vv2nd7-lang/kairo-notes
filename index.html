@@ -298,7 +298,7 @@ body[data-fs="xl"] .focusbody .fpreview{ font-size:24px; }
 <div id="printArea"></div>
 <script>
 "use strict";
-const APP_VER = "1.17.2";
+const APP_VER = "1.17.3";
 /* ============ ユーティリティ ============ */
 const $ = s => document.querySelector(s);
 function esc(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -454,7 +454,7 @@ const STR = {
   tt_col_left: ["⬅ 列を追加", "⬅ Column left"], tt_col_right: ["列を追加 ➡", "Column right ➡"],
   tt_del_row: ["今の行を削除", "Delete row"], tt_del_col: ["今の列を削除", "Delete column"],
   peek_btn: ["👀 のぞく", "👀 Peek"], peek_open: ["このノートを開く", "Open this note"],
-  spk_btn: ["🔊 読み上げ", "🔊 Read aloud"], spk_stop: ["⏹ 止める", "⏹ Stop"],
+  spk_btn: ["🔊 読み上げ", "🔊 Read aloud"], spk_stop: ["⏹ 止める", "⏹ Stop"], spk_err: ["読み上げができませんでした（端末に対応する声がない可能性があります）。", "Read-aloud failed (this device may have no voice for this language)."], spk_none: ["このブラウザでは読み上げが使えません。", "Read-aloud is not available in this browser."],
   con_title: ["📚 複数ノートでAI相談", "📚 Ask the AI about several notes"],
   con_lead: ["ノートを複数選んで、AIにまとめや問いかけの下書きを作らせることができます。結果は、新しいノートとして保存したときだけ残ります。元のノートは変わりません。", "Pick several notes and let the AI draft a combined summary or questions. It is kept only when you save it as a new note. The original notes never change."],
   con_open: ["相談をはじめる", "Start"],
@@ -3458,7 +3458,7 @@ function selDict(){
   window.open("https://ejje.weblio.jp/content/" + encodeURIComponent(q.toLowerCase()), "_blank", "noopener");
 }
 /* ============ 読み上げ（第13期） ============ */
-let ttsOn = false, ttsNoteId = null, ttsToken = 0;
+let ttsOn = false, ttsNoteId = null, ttsToken = 0, ttsUtterance = null;
 function ttsStrip(b){
   b = b.replace(/!\[[^\]]*\]\([^)]*\)/g, "");
   b = b.replace(/\[\[([^\]]+)\]\]/g, "$1");
@@ -3492,7 +3492,7 @@ function ttsChunks(text){
   return out.filter(x => x.trim());
 }
 function speakText(text, noteId){
-  if(!("speechSynthesis" in window)) return;
+  if(!("speechSynthesis" in window)){ alert(t("spk_none")); return; }
   if(!text) return;
   const lang = ttsLangOf(text);
   const chunks = ttsChunks(text);
@@ -3501,23 +3501,40 @@ function speakText(text, noteId){
   const my = ++ttsToken;
   refreshSpeakBtn();
   let i = 0;
+  const finish = () => { if(my !== ttsToken) return; ttsUtterance = null; ttsOn = false; ttsNoteId = null; refreshSpeakBtn(); };
   const next = () => {
     if(my !== ttsToken) return;
-    if(i >= chunks.length){ ttsOn = false; ttsNoteId = null; refreshSpeakBtn(); return; }
+    if(i >= chunks.length){ finish(); return; }
     const u = new SpeechSynthesisUtterance(chunks[i++]);
+    ttsUtterance = u; /* GCで発話が消えないよう参照を保持 */
     u.lang = lang;
     u.rate = ttsRate === "slow" ? 0.8 : 1.0;
-    try{
-      const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
-      const v = vs.find(x => x.lang && x.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-      if(v) u.voice = v;
-    }catch(e){ }
+    u.pitch = 1; u.volume = 1;
+    /* 対応言語の声を明示選択（iPhone/iPadでは無音防止のため付けない） */
+    const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if(!isIOS){
+      try{
+        const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+        const v = vs.find(x => x.lang && x.lang.toLowerCase() === lang.toLowerCase()) || vs.find(x => x.lang && x.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+        if(v) u.voice = v;
+      }catch(e){ }
+    }
+    u.onstart = () => { if(my === ttsToken) refreshSpeakBtn(); };
     u.onend = next;
-    u.onerror = next;
+    u.onerror = e => {
+      if(my !== ttsToken) return;
+      if(e && (e.error === "canceled" || e.error === "interrupted")){ finish(); return; }
+      finish();
+      alert(t("spk_err"));
+    };
+    try{ if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){ }
     speechSynthesis.speak(u);
   };
-  try{ speechSynthesis.cancel(); }catch(e){ }
-  next();
+  /* idle時はcancelしない。割り込み時のみcancelして250ms待つ */
+  if(speechSynthesis.speaking || speechSynthesis.pending){
+    try{ speechSynthesis.cancel(); }catch(e){ }
+    setTimeout(next, 250);
+  } else next();
 }
 function toggleSpeak(id){
   if(ttsOn){ stopSpeak(); return; }
@@ -3533,13 +3550,18 @@ function speakSelection(){
 }
 function stopSpeak(){
   ttsToken++;
+  ttsUtterance = null;
   if(ttsOn){ try{ speechSynthesis.cancel(); }catch(e){ } }
   ttsOn = false; ttsNoteId = null;
   refreshSpeakBtn();
 }
 function refreshSpeakBtn(){
   const b = document.getElementById("speakBtn");
-  if(b) b.textContent = (ttsOn && ttsNoteId === currentId) ? t("spk_stop") : t("spk_btn");
+  if(!b) return;
+  const on = ttsOn && ttsNoteId === currentId;
+  b.textContent = on ? t("spk_stop") : t("spk_btn");
+  b.style.background = on ? "#b3261e" : "";
+  b.style.color = on ? "#fff" : "";
 }
 /* ============ バックアップと復元（第12期） ============ */
 let safetyBackupAt = null;

@@ -62,6 +62,13 @@
         "nsis",
         "portable"
       ]
+    },
+    "deb": {
+      "recommends": [
+        "libappindicator3-1",
+        "speech-dispatcher",
+        "espeak-ng"
+      ]
     }
   },
   "description": "Kairo Note - local-first Markdown note OS (Windows / macOS / Linux desktop edition)",
@@ -78,5 +85,5 @@
     "build:win": "electron-builder --win nsis portable",
     "start": "electron ."
   },
-  "version": "1.17.1"
+  "version": "1.17.3"
 }
